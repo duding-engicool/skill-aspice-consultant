@@ -2,16 +2,18 @@
 # -*- coding: utf-8 -*-
 """
 ASPICE 评估准备与过程改进报告生成器
-读入结构化结果 JSON，生成 MD 文档 + 网页版 HTML（双版）。主色 #C8102E。
+读入结构化结果 JSON，生成 纯文字版(.txt) + Markdown(.md) 双件（无网页版）。
 
 用法：
-  python build_report.py --input result.json --md-out report.md --html-out report.html
-  python build_report.py --demo            # 使用内置小样本，输出 demo_aspice.md / demo_aspice.html
+  python build_report.py --input result.json --out-dir ./out
+  python build_report.py --demo --out-dir ./out            # 使用内置小样本
+  python build_report.py --demo --format md                # 仅生成 md
 
 输入 JSON 结构：
 {
   "project": "项目名",
   "assessment_type": "客户审核准备（自评）",
+  "aspice_version": "3.1",
   "target_level": "L2",
   "assessor": "评估负责人",
   "summary": "整体结论摘要",
@@ -36,19 +38,10 @@ ASPICE 评估准备与过程改进报告生成器
 """
 import argparse
 import json
+import os
 import sys
-import html
 from datetime import datetime
 
-PRIMARY = "#C8102E"
-
-# NPLF 评级配色
-RATING_COLOR = {
-    "N": "#64748b",  # 未达成
-    "P": "#ea580c",  # 部分达成
-    "L": "#2563eb",  # 大部分达成
-    "F": "#16a34a",  # 完全达成
-}
 RATING_LABEL = {
     "N": "N 未达成",
     "P": "P 部分达成",
@@ -57,13 +50,13 @@ RATING_LABEL = {
 }
 
 
-def esc(s):
-    return html.escape(str(s), quote=True)
-
-
 def load_result(path):
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
+
+
+def _rating(rating):
+    return RATING_LABEL.get(rating, rating or "待企业补充")
 
 
 def build_md(r):
@@ -71,6 +64,7 @@ def build_md(r):
     L.append("# ASPICE 评估准备与过程改进报告\n")
     L.append("## 一、评估概述\n")
     L.append(f"- 评估项目：{r.get('project','')}")
+    L.append(f"- 采用 ASPICE 版本：{r.get('aspice_version','待企业补充')}")
     L.append(f"- 评估类型：{r.get('assessment_type','')}")
     L.append(f"- 目标能力等级：{r.get('target_level','')}")
     L.append(f"- 评估负责人：{r.get('assessor','') or '待企业补充'}")
@@ -84,7 +78,7 @@ def build_md(r):
         L.append(f"- 现状等级：{p.get('current_level','待企业补充')} ｜ 目标等级：{p.get('target_level','待企业补充')}")
         L.append("- 过程属性（PA）达成度：")
         for a in p.get("attributes", []) or []:
-            L.append(f"  - {a.get('pa','')}：{RATING_LABEL.get(a.get('rating',''), a.get('rating',''))} 〔证据：{a.get('evidence','待企业补充')}〕")
+            L.append(f"  - {a.get('pa','')}：{_rating(a.get('rating',''))} 〔证据：{a.get('evidence','待企业补充')}〕")
         L.append(f"- 主要差距：{p.get('gap','待企业补充')}")
         L.append(f"- 改进方向：{p.get('improvement','待企业补充')}")
         L.append("")
@@ -94,89 +88,58 @@ def build_md(r):
     for m in r.get("roadmap", []) or []:
         L.append(f"| {m.get('phase','')} | {m.get('action','')} | {m.get('owner','待企业补充')} | {m.get('due','待企业补充')} |")
     L.append("")
-    L.append(f"> 报告生成时间：{datetime.now().strftime('%Y-%m-%d %H:%M')} ｜ 主色 {PRIMARY}")
+    L.append("> 本报告为评估准备/自评用途，非官方认证结论；所有评级基于企业自述证据，缺失项标注「待企业补充」。生成时间：" + datetime.now().strftime('%Y-%m-%d %H:%M'))
     return "\n".join(L)
 
 
-CSS = """
-:root{--primary:#C8102E;--bg:#f8fafc;--card:#ffffff;--ink:#1e293b;--muted:#64748b;--line:#e2e8f0}
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
-  background:var(--bg);color:var(--ink);line-height:1.7;padding:32px}
-.wrap{max-width:1080px;margin:0 auto}
-header{text-align:center;padding:28px 0 18px;border-bottom:3px solid var(--primary);margin-bottom:28px}
-header h1{font-size:28px;letter-spacing:1px;color:var(--primary)}
-header .meta{color:var(--muted);font-size:14px;margin-top:10px}
-.sec{background:var(--card);border-radius:14px;padding:24px;box-shadow:0 4px 16px rgba(0,0,0,.06);margin-bottom:28px}
-.sec h2{font-size:21px;margin-bottom:16px;border-left:5px solid var(--primary);padding-left:12px}
-.pcard{border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
-.pcard h3{font-size:17px;margin-bottom:8px;color:var(--primary)}
-.lv{font-size:13px;color:var(--muted);margin-bottom:10px}
-table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{border:1px solid var(--line);padding:8px 10px;text-align:left}
-th{background:#fef2f2;color:var(--primary)}
-.badge{display:inline-block;color:#fff;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:700}
-.roadmap{width:100%;border-collapse:collapse;font-size:14px}
-.roadmap th{background:var(--primary);color:#fff}
-footer{text-align:center;color:var(--muted);font-size:12px;margin-top:20px}
-"""
-
-
-def build_html(r):
-    procs = r.get("processes", []) or []
-    cards = []
-    for p in procs:
-        rows = []
+def build_txt(r):
+    """纯文字版：用 = / - 分隔线对齐 MD 结构，便于打印与递交。"""
+    lines = []
+    A = lines.append
+    A("=" * 64)
+    A("ASPICE 评估准备与过程改进报告")
+    A("=" * 64)
+    A("")
+    A("一、评估概述")
+    A("-" * 64)
+    A(f"评估项目：{r.get('project','')}")
+    A(f"采用 ASPICE 版本：{r.get('aspice_version','待企业补充')}")
+    A(f"评估类型：{r.get('assessment_type','')}")
+    A(f"目标能力等级：{r.get('target_level','')}")
+    A(f"评估负责人：{r.get('assessor','') or '待企业补充'}")
+    A("")
+    A("二、整体结论")
+    A("-" * 64)
+    A(r.get("summary", "（待企业补充）"))
+    A("")
+    A("三、过程域评估明细")
+    A("-" * 64)
+    for p in r.get("processes", []) or []:
+        A(f"[{p.get('id','')}] {p.get('name','')}")
+        A(f"  现状等级：{p.get('current_level','待企业补充')} ｜ 目标等级：{p.get('target_level','待企业补充')}")
+        A("  过程属性（PA）达成度：")
         for a in p.get("attributes", []) or []:
-            rt = a.get("rating", "")
-            color = RATING_COLOR.get(rt, "#64748b")
-            badge = f'<span class="badge" style="background:{color}">{esc(RATING_LABEL.get(rt, rt))}</span>'
-            rows.append(f"<tr><td>{esc(a.get('pa',''))}</td><td>{badge}</td><td>{esc(a.get('evidence','待企业补充'))}</td></tr>")
-        if not rows:
-            rows.append('<tr><td colspan="3" style="color:#64748b">（无属性数据，待企业补充）</td></tr>')
-        attr_html = ("<table><tr><th>过程属性</th><th>评级</th><th>客观证据</th></tr>"
-                     + "".join(rows) + "</table>")
-        cards.append(
-            f'<div class="pcard"><h3>{esc(p.get("id",""))} {esc(p.get("name",""))}</h3>'
-            f'<div class="lv">现状等级：{esc(p.get("current_level","待企业补充"))} ｜ '
-            f'目标等级：{esc(p.get("target_level","待企业补充"))}</div>'
-            f'{attr_html}'
-            f'<p style="margin-top:10px"><b>差距：</b>{esc(p.get("gap","待企业补充"))}</p>'
-            f'<p><b>改进方向：</b>{esc(p.get("improvement","待企业补充"))}</p></div>'
-        )
-    procs_html = "".join(cards) if cards else '<p style="color:#64748b">（暂无过程域数据，待企业补充）</p>'
-
-    roadmap = r.get("roadmap", []) or []
-    rrows = []
-    for m in roadmap:
-        rrows.append(f"<tr><td>{esc(m.get('phase',''))}</td><td>{esc(m.get('action',''))}</td>"
-                     f"<td>{esc(m.get('owner','待企业补充'))}</td><td>{esc(m.get('due','待企业补充'))}</td></tr>")
-    if not rrows:
-        rrows.append('<tr><td colspan="4" style="color:#64748b">（暂无改进路线，待企业补充）</td></tr>')
-    roadmap_html = ("<table class='roadmap'><tr><th>阶段</th><th>改进活动</th><th>责任人</th><th>计划时间</th></tr>"
-                    + "".join(rrows) + "</table>")
-
-    assessor = esc(r.get("assessor", "") or "待企业补充")
-    return (
-        "<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
-        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-        f"<title>ASPICE 评估报告 · {esc(r.get('project',''))}</title>"
-        f"<style>{CSS}</style></head><body><div class='wrap'>"
-        "<header><h1>ASPICE 评估准备与过程改进报告</h1>"
-        f"<div class='meta'>项目：{esc(r.get('project',''))} ｜ 类型：{esc(r.get('assessment_type',''))} ｜ "
-        f"目标等级：{esc(r.get('target_level',''))} ｜ 负责人：{assessor}</div></header>"
-        "<section class='sec'><h2>整体结论</h2>"
-        f"<p>{esc(r.get('summary','（待企业补充）'))}</p></section>"
-        "<section class='sec'><h2>过程域评估明细</h2>" + procs_html + "</section>"
-        "<section class='sec'><h2>过程改进路线</h2>" + roadmap_html + "</section>"
-        f"<footer>本报告由 ASPICE 评估准备与过程改进顾问生成 · {datetime.now().strftime('%Y-%m-%d %H:%M')} · 主色 {PRIMARY}</footer>"
-        "</div></body></html>"
-    )
+            A(f"    - {a.get('pa','')}：{_rating(a.get('rating',''))} 〔证据：{a.get('evidence','待企业补充')}〕")
+        A(f"  主要差距：{p.get('gap','待企业补充')}")
+        A(f"  改进方向：{p.get('improvement','待企业补充')}")
+        A("")
+    A("四、过程改进路线")
+    A("-" * 64)
+    for m in r.get("roadmap", []) or []:
+        A(f"  · 阶段：{m.get('phase','')}")
+        A(f"    活动：{m.get('action','')}")
+        A(f"    责任人：{m.get('owner','待企业补充')} ｜ 计划时间：{m.get('due','待企业补充')}")
+    A("")
+    A("-" * 64)
+    A("说明：本报告为评估准备/自评用途，非官方认证结论；所有评级基于企业自述证据，缺失项标注「待企业补充」。")
+    A(f"生成时间：{datetime.now().strftime('%Y-%m-%d %H:%M')}")
+    return "\n".join(lines)
 
 
 # 内置小样本（演示用，不替代企业真实评估）
 SAMPLE = {
     "project": "示例项目：车载域控制器基础软件（演示样本）",
+    "aspice_version": "3.1",
     "assessment_type": "客户审核准备（自评）",
     "target_level": "L2",
     "assessor": "待企业补充",
@@ -229,10 +192,10 @@ SAMPLE = {
 
 
 def main():
-    ap = argparse.ArgumentParser(description="ASPICE 评估报告生成器")
+    ap = argparse.ArgumentParser(description="ASPICE 评估准备报告生成器（txt+md）")
     ap.add_argument("--input", help="结构化结果 JSON 路径")
-    ap.add_argument("--md-out", default="demo_aspice.md", help="输出 MD 路径")
-    ap.add_argument("--html-out", default="demo_aspice.html", help="输出 HTML 路径")
+    ap.add_argument("--out-dir", default=os.getcwd(), help="输出目录（默认当前工作目录）")
+    ap.add_argument("--format", choices=["txt", "md", "all"], default="all", help="输出格式，默认 all（txt+md）")
     ap.add_argument("--demo", action="store_true", help="使用内置小样本生成演示报告")
     args = ap.parse_args()
 
@@ -248,12 +211,22 @@ def main():
         sys.stderr.write("请使用 --input <json> 或 --demo。\n")
         sys.exit(1)
 
-    with open(args.md_out, "w", encoding="utf-8") as f:
-        f.write(build_md(r))
-    sys.stderr.write(f"MD 已生成：{args.md_out}\n")
-    with open(args.html_out, "w", encoding="utf-8") as f:
-        f.write(build_html(r))
-    sys.stderr.write(f"HTML 已生成：{args.html_out}\n")
+    out_dir = args.out_dir
+    os.makedirs(out_dir, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d")
+    base = f"ASPICE评估准备报告_{stamp}"
+
+    if args.format in ("md", "all"):
+        md_path = os.path.join(out_dir, base + ".md")
+        with open(md_path, "w", encoding="utf-8") as f:
+            f.write(build_md(r))
+        sys.stderr.write(f"MD 已生成：{md_path}\n")
+
+    if args.format in ("txt", "all"):
+        txt_path = os.path.join(out_dir, base + ".txt")
+        with open(txt_path, "w", encoding="utf-8") as f:
+            f.write(build_txt(r))
+        sys.stderr.write(f"TXT 已生成：{txt_path}\n")
 
 
 if __name__ == "__main__":
